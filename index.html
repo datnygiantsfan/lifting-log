@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lifting Log</title>
+<meta name="description" content="A six-day lifting plan and workout log that works offline.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f3f2ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#131513" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lifting Log">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside id="install" hidden><b>Put this on your Home Screen first.</b> In Safari, tap Share, then Add to Home Screen. Anything you log in this browser tab won't carry over to the app.</aside>
+<main id="main"></main>
+
+<div class="dock">
+  <div id="toast" role="status" hidden></div>
+  <div id="rest" hidden>
+    <div><p id="rest-label"></p><strong id="rest-time" role="timer"></strong></div>
+    <button data-rest="-15" aria-label="15 seconds less">−15</button>
+    <button data-rest="15" aria-label="15 seconds more">+15</button>
+    <button data-rest="skip">Skip</button>
+  </div>
+  <nav class="tabs" aria-label="Screens">
+    <button data-view="workout">Workout</button>
+    <button data-view="history">History</button>
+  </nav>
+</div>
+
+<dialog id="sheet" aria-labelledby="sheet-title">
+  <form>
+    <h2 id="sheet-title" tabindex="-1" autofocus></h2>
+    <label class="field">Name<input name="name" required maxlength="60" autocomplete="off"></label>
+    <div class="pair">
+      <label class="field">Sets<input name="sets" inputmode="numeric" required autocomplete="off"></label>
+      <label class="field">Weight, all sets (lb)<input name="weight" inputmode="decimal" autocomplete="off"></label>
+    </div>
+    <div class="pair">
+      <label class="field">Reps from<input name="repsLow" inputmode="numeric" required autocomplete="off"></label>
+      <label class="field">Reps to<input name="repsHigh" inputmode="numeric" required autocomplete="off"></label>
+    </div>
+    <div class="pair">
+      <label class="field">Rest from<select name="restLow"></select></label>
+      <label class="field">Rest to<select name="restHigh"></select></label>
+    </div>
+    <label class="check"><input type="checkbox" name="bw"> Body weight exercise</label>
+    <div id="sheet-more" class="row">
+      <button type="button" class="quiet" data-sheet="up">Move up</button>
+      <button type="button" class="quiet" data-sheet="down">Move down</button>
+      <button type="button" class="quiet danger" data-sheet="delete">Remove</button>
+    </div>
+    <div class="row">
+      <button type="button" class="wide" data-sheet="cancel">Cancel</button>
+      <button class="wide primary">Save</button>
+    </div>
+  </form>
+</dialog>
+<input type="file" id="file" accept="application/json,.json" hidden>
+<script type="module" src="app.js"></script>
+</body>
+</html>
