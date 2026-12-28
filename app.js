@@ -1,7 +1,7 @@
 import { DAYS, freshPlan } from './plan.js';
 import {
   load, save, clean, cleanExercise, rowsFor, editRows, doneCount, finish, finishStale,
-  lastTime, num, reps, newId, LIMITS,
+  lastTime, suggestion, num, reps, newId, LIMITS,
 } from './store.js';
 import { unlockSound, chime, keepAwake, clock } from './timer.js';
 
@@ -26,7 +26,9 @@ function persist() {
 
 function setRow(e, row, i, last) {
   const w = row.done ? row.w : e.sets[i];
-  const guess = last?.sets[i]?.r ?? e.reps[0];
+  const before = last?.sets[i];
+  // After going up in weight, expect the low end of the range, not last time's reps.
+  const guess = before && !(w > (before.w ?? 0)) ? before.r : e.reps[0];
   return `<li class="set${row.done ? ' done' : ''}" data-i="${i}">
     <span class="n">${i + 1}</span>
     <label><input data-f="w" inputmode="decimal" autocomplete="off" value="${w ?? ''}"
@@ -35,10 +37,20 @@ function setRow(e, row, i, last) {
       placeholder="${guess}" aria-label="Set ${i + 1} reps"><i>reps</i></label>
     <button class="tick" data-act="tick" aria-pressed="${row.done}" aria-label="Set ${i + 1} done">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
+    ${before ? `<p class="last">Last time ${esc(setText(before, e.bw))}</p>` : ''}
   </li>`;
 }
 
 const setText = (s, bw) => (s.w === null ? `${s.r}` : `${bw ? '+' : ''}${s.w}×${s.r}`);
+
+function goUp(e) {
+  const up = suggestion(state, day, e);
+  if (!up) return '';
+  const hit = `You hit ${up.reps} reps on every set last time.`;
+  if (!up.sets) return `<div class="up"><p>${hit} Add a little weight, or raise your rep goal.</p></div>`;
+  const label = up.sets.every((w) => w === up.sets[0]) ? `${up.sets[0]} lb` : up.sets.join(', ');
+  return `<div class="up"><p>${hit} Time to go up.</p><button data-act="up">Use ${label}</button></div>`;
+}
 
 function card(e) {
   const rows = rowsFor(state, day, e);
@@ -49,7 +61,7 @@ function card(e) {
       <p>${e.sets.length} × ${span(e.reps)} <b>·</b> rest ${span(e.rest, clock)}</p></div>
       <button class="quiet" data-act="edit" aria-label="Edit ${esc(e.name)}">Edit</button></header>
     ${e.note ? `<p class="note">${esc(e.note)}</p>` : ''}
-    ${last ? `<p class="note">Last time: ${esc(last.sets.map((s) => setText(s, e.bw)).join(', '))}</p>` : ''}
+    ${goUp(e)}
     <ol>${rows.map((r, i) => setRow(e, r, i, last)).join('')}</ol>
     <footer><button class="quiet" data-act="less" ${e.sets.length < 2 ? 'disabled' : ''}>Remove set</button>
       <button class="quiet" data-act="more" ${e.sets.length >= LIMITS.sets ? 'disabled' : ''}>Add set</button></footer>
@@ -305,6 +317,10 @@ const actions = {
       if (state.drafts[day]?.rows[e.id]) editRows(state, day, e);
     };
     if (wasDone) { undoable('Set removed.', remove); } else { remove(); persist(); redrawCard(e); }
+  },
+  up(_, e) {
+    const { sets } = suggestion(state, day, e);
+    undoable(`${e.name} raised.`, () => { e.sets = sets; });
   },
   edit(_, e) { openSheet(e); },
   add() { openSheet(null); },

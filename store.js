@@ -141,3 +141,21 @@ export function lastTime(state, id) {
   }
   return null;
 }
+
+/** A sensible jump: about 5%, in 2.5 lb steps, from 2.5 up to 10 lb. */
+export const jump = (w) => clamp(Math.round((w * 0.05) / 2.5) * 2.5, 2.5, 10);
+
+/**
+ * Whether it's time to go up: every planned set reached the top of the rep range last
+ * time, and the weights haven't been changed since. Returns null, or { reps, sets } where
+ * sets holds the suggested weights (null for plain body weight work).
+ */
+export function suggestion(state, day, e) {
+  const last = lastTime(state, e.id);
+  const top = e.reps[1];
+  if (!last || last.sets.length < e.sets.length) return null;
+  if (rowsFor(state, day, e).some((r) => r.done)) return null;
+  if (!e.sets.every((w, i) => last.sets[i].r >= top && last.sets[i].w === w)) return null;
+  if (e.sets.every((w) => w > 0)) return { reps: top, sets: e.sets.map((w) => w + jump(w)) };
+  return e.bw && e.sets.every((w) => !w) ? { reps: top, sets: null } : null;
+}
