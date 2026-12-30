@@ -132,6 +132,20 @@ export function finish(state, day) {
   return session;
 }
 
+/** Midnight at the start of the Monday of the week that holds this time. */
+export function weekStart(t = Date.now()) {
+  const d = new Date(t);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d.getTime();
+}
+
+/** Days of the plan finished since Monday. */
+export function doneThisWeek(state) {
+  const from = weekStart();
+  return new Set(state.history.filter((h) => h.start >= from).map((h) => h.day));
+}
+
 export const isDone = (state, day, e) => rowsFor(state, day, e).every((r) => r.done);
 
 /** Opens workout mode on a day, at one exercise or at the first unfinished one. */
