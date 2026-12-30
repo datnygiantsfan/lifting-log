@@ -63,6 +63,8 @@ export function clean(raw) {
       out.drafts[day] = { start: d.start, last: d.last, rows };
     }
   }
+  // The workout in progress on screen: { day, id: the exercise showing, or 'end' }.
+  if (out.drafts[raw.active?.day]) out.active = { day: raw.active.day, id: text(raw.active.id, 40) };
   out.history = list(raw.history).filter((h) => h && Number.isFinite(h.start)).map((h) => ({
     id: text(h.id, 40) || newId(),
     day: DAYS.some(([d]) => d === h.day) ? h.day : 'mon',
@@ -122,6 +124,7 @@ export function finish(state, day) {
     sets: rowsFor(state, day, e).filter((r) => r.done).map((r) => ({ w: r.w, r: r.r ?? 0 })),
   })).filter((e) => e.sets.length);
   delete state.drafts[day];
+  if (state.active?.day === day) delete state.active;
   if (!exercises.length) return null;
   const session = { id: newId(), day, title: state.plan[day].title, start: draft.start, end: draft.last, ex: exercises };
   state.history.push(session);
@@ -129,12 +132,30 @@ export function finish(state, day) {
   return session;
 }
 
+export const isDone = (state, day, e) => rowsFor(state, day, e).every((r) => r.done);
+
+/** Opens workout mode on a day, at one exercise or at the first unfinished one. */
+export function begin(state, day, id) {
+  const now = Date.now();
+  if (!state.drafts[day]) state.drafts[day] = { start: now, last: now, rows: {} };
+  else if (!doneCount(state, day)) state.drafts[day].start = state.drafts[day].last = now;
+  const { ex } = state.plan[day];
+  state.active = { day, id: id ?? ex.find((e) => !isDone(state, day, e))?.id ?? 'end' };
+}
+
+/** The next unfinished exercise after this one, looping back for any that were skipped. */
+export function nextUp(state, day, id) {
+  const { ex } = state.plan[day];
+  const at = ex.findIndex((e) => e.id === id);
+  return [...ex.slice(at + 1), ...ex.slice(0, at)].find((e) => !isDone(state, day, e)) ?? null;
+}
+
 const STALE = 8 * 60 * 60 * 1000;
-/** Saves workouts someone walked away from without tapping Finish. */
+/** Saves workouts someone walked away from without tapping Finish. Returns the days it closed. */
 export function finishStale(state, now = Date.now()) {
-  return DAYS.map(([d]) => d)
-    .filter((d) => state.drafts[d] && now - state.drafts[d].last > STALE)
-    .map((d) => finish(state, d)).filter(Boolean);
+  const days = DAYS.map(([d]) => d).filter((d) => state.drafts[d] && now - state.drafts[d].last > STALE);
+  days.forEach((d) => finish(state, d));
+  return days;
 }
 
 export function lastTime(state, id) {

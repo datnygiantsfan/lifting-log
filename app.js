@@ -1,6 +1,6 @@
 import { DAYS, freshPlan } from './plan.js';
 import {
-  load, save, clean, cleanExercise, rowsFor, editRows, doneCount, finish, finishStale,
+  load, save, clean, cleanExercise, rowsFor, editRows, doneCount, isDone, begin, nextUp, finish, finishStale,
   lastTime, suggestion, num, reps, newId, LIMITS,
 } from './store.js';
 import { MUSCLES, musclesOf, guessMuscles, weekByMuscle } from './muscles.js';
@@ -14,6 +14,7 @@ const span = ([a, b], f = String) => (a === b ? f(a) : `${f(a)}–${f(b)}`);
 let state = load();
 let view = 'workout';
 // Where you are on the Muscles tab.
+let planning = false; // showing the plan editor instead of the body
 let part = null; // body part zoomed in on, or null for the whole body
 let side = 'front';
 let flip = false; // true when the limb on the right of the screen was tapped
@@ -67,7 +68,7 @@ function card(e) {
   return `<section class="card${all ? ' complete' : ''}" data-id="${esc(e.id)}">
     <header><div><h2>${esc(e.name)}</h2>
       <p>${e.sets.length} × ${span(e.reps)} <b>·</b> rest ${span(e.rest, clock)}</p></div>
-      <button class="quiet" data-act="edit" aria-label="Edit ${esc(e.name)}">Edit</button></header>
+    </header>
     ${e.note ? `<p class="note">${esc(e.note)}</p>` : ''}
     ${goUp(e)}
     <ol>${rows.map((r, i) => setRow(e, r, i, last)).join('')}</ol>
@@ -76,31 +77,134 @@ function card(e) {
   </section>`;
 }
 
-function drawWorkout() {
-  const plan = state.plan[day];
-  const today = todayKey();
-  $('#main').innerHTML = `
-    <nav class="days" aria-label="Day">${DAYS.map(([k, short, long]) => `
-      <button data-day="${k}" aria-label="${long}${k === today ? ', today' : ''}" ${k === day ? 'aria-current="true"' : ''}>
-        ${short}${k === today ? '<s></s>' : ''}</button>`).join('')}</nav>
-    <div class="title"><h1>${esc(plan.title)}</h1><p id="progress"></p></div>
-    ${today ? '' : '<p class="note rest-day">Sunday is your rest day.</p>'}
-    ${plan.ex.map(card).join('') || '<p class="empty">No exercises on this day yet.</p>'}
-    <button class="wide" data-act="add">Add exercise</button>
-    <button class="wide primary" data-act="finish" id="finish">Finish workout</button>`;
-  drawProgress();
+/** ", 55 lb", or the weight of each set when they differ. */
+function weightText(e) {
+  const w = e.sets.every((x) => x === e.sets[0]) ? e.sets[0] : null;
+  if (w) return `, ${e.bw ? '+' : ''}${w} lb`;
+  if (e.sets.some(Boolean)) return `, ${e.sets.map((x) => x ?? '–').join('/')} lb`;
+  return e.bw ? ', body weight' : '';
 }
 
-function drawProgress() {
-  const total = state.plan[day].ex.reduce((n, e) => n + e.sets.length, 0);
-  const done = doneCount(state, day);
-  $('#progress').textContent = `${done} of ${total} sets`;
-  $('#finish').hidden = done === 0;
+const dayTabs = () => {
+  const today = todayKey();
+  return `<nav class="days" aria-label="Day">${DAYS.map(([k, short, long]) => `
+    <button data-day="${k}" aria-label="${long}${k === today ? ', today' : ''}" ${k === day ? 'aria-current="true"' : ''}>
+      ${short}${k === today ? '<s></s>' : ''}</button>`).join('')}</nav>`;
+};
+
+const lineText = (e) => `<b>${esc(e.name)}</b><small>${e.sets.length} × ${span(e.reps)}${weightText(e)}</small>
+  <small>Rest ${span(e.rest, clock)}</small>`;
+
+function startRow(e) {
+  const done = rowsFor(state, day, e).filter((r) => r.done).length;
+  const all = done === e.sets.length;
+  return `<button class="plan-row" data-id="${esc(e.id)}" data-act="begin" aria-label="Start with ${esc(e.name)}">
+    <span class="line">${lineText(e)}
+      ${suggestion(state, day, e)?.sets ? '<small class="ready-up">Ready to go up in weight</small>' : ''}</span>
+    ${done ? `<span class="count${all ? ' all' : ''}">${all ? 'Done' : `${done} of ${e.sets.length}`}</span>` : ''}
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>`;
 }
+
+/** The Workout tab before you begin: pick a day and go. */
+function drawWorkout() {
+  const plan = state.plan[day];
+  const total = plan.ex.reduce((n, e) => n + e.sets.length, 0);
+  const done = doneCount(state, day);
+  $('#main').innerHTML = `${dayTabs()}
+    <div class="title"><h1>${esc(plan.title)}</h1><p>${done ? `${done} of ${total}` : total} sets</p></div>
+    ${todayKey() ? '' : '<p class="note rest-day">Sunday is your rest day.</p>'}
+    ${plan.ex.length ? `<button class="wide primary" data-act="begin">${done ? 'Resume workout' : 'Begin workout'}</button>
+      ${done ? '<button class="wide" data-act="finish">Finish workout</button>' : ''}
+      <section class="card list">${plan.ex.map(startRow).join('')}</section>`
+    : '<p class="empty">No exercises on this day yet.</p>'}
+    <button class="quiet edit-plan" data-act="editPlan">Edit this day's plan</button>`;
+}
+
+/** The plan editor, on the Muscles tab. */
+function drawPlan() {
+  const { title, ex } = state.plan[day];
+  $('#main').innerHTML = `${muscleTabs()}${dayTabs()}
+    <div class="title"><h1>${esc(title)}</h1><p>${plural(ex.reduce((n, e) => n + e.sets.length, 0), 'set')}</p></div>
+    ${ex.length ? `<section class="card list">${ex.map((e) => `<div class="plan-row" data-id="${esc(e.id)}">
+      <span class="line">${lineText(e)}</span>
+      <button class="quiet" data-act="edit" aria-label="Edit ${esc(e.name)}">Edit</button></div>`).join('')}</section>`
+    : '<p class="empty">No exercises on this day yet.</p>'}
+    <button class="wide" data-act="add">Add exercise</button>
+    <button class="quiet edit-plan" data-act="reset">Reset to the original plan</button>`;
+}
+
+const muscleTabs = () => `<div class="flip wide-flip" role="group" aria-label="Show">
+  <button data-show="body" aria-pressed="${!planning}">Body map</button>
+  <button data-show="plan" aria-pressed="${planning}">Weekly plan</button></div>`;
+
+/* ---------- Workout mode: one exercise per page, swiped sideways ---------- */
+
+let page = 0; // position in the pager; the page after the last exercise is the finish page
+let settle; // timer for hiding the other pages from screen readers
+let advance; // timer for moving on once an exercise is complete
+
+function drawActive() {
+  const { ex } = state.plan[day];
+  const at = ex.findIndex((e) => e.id === state.active.id);
+  page = state.active.id === 'end' ? ex.length : at >= 0 ? at : Math.min(page, ex.length);
+  $('#main').innerHTML = `<div class="active">
+    <header><button class="quiet" data-act="exit">Exit</button><p id="where"></p>
+      <button class="quiet" data-act="toEnd">Finish</button></header>
+    <nav class="bars" aria-label="Exercises">${ex.map((e) => `<button data-jump="${esc(e.id)}" aria-label="${esc(e.name)}"><i></i></button>`).join('')}</nav>
+    <div class="pager">${ex.map((e, i) => `<div class="page">${card(e)}
+        <div class="row">${i ? '<button class="quiet" data-act="prev">Previous</button>' : '<span></span>'}
+        <button class="quiet" data-act="next">${i < ex.length - 1 ? `Next: ${esc(ex[i + 1].name)}` : 'Finish'}</button></div></div>`).join('')}
+      <div class="page" id="end"></div></div></div>`;
+  const pager = $('.pager');
+  pager.scrollLeft = page * pager.clientWidth;
+  pager.addEventListener('scroll', () => {
+    const now = Math.min(ex.length, Math.max(0, Math.round(pager.scrollLeft / pager.clientWidth)));
+    if (now === page) return;
+    page = now;
+    showPage();
+  }, { passive: true });
+  showPage();
+}
+
+/** Brings the header, bars and finish page up to date, and remembers where you are. */
+function showPage() {
+  const { ex, title } = state.plan[day];
+  state.active.id = ex[page]?.id ?? 'end';
+  persist();
+  $('#where').textContent = page < ex.length ? `Exercise ${page + 1} of ${ex.length}` : 'Finish up';
+  document.querySelectorAll('.bars button').forEach((b, i) => {
+    const rows = rowsFor(state, day, ex[i]);
+    $('i', b).style.setProperty('--done', rows.filter((r) => r.done).length / rows.length);
+    if (i === page) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+  });
+  // Wait for the swipe to settle: changing the page under a finger can cut the swipe short.
+  clearTimeout(settle);
+  settle = setTimeout(() => document.querySelectorAll('.page').forEach((p, i) => { p.inert = i !== page; }), 200);
+  const left = ex.filter((e) => !isDone(state, day, e));
+  const done = doneCount(state, day);
+  $('#end').innerHTML = `<div class="end"><h2>${left.length ? `${plural(left.length, 'exercise')} left` : 'All sets done'}</h2>
+    <p class="note">${esc(title)}, ${plural(done, 'set')} logged</p></div>
+    ${left.length ? `<section class="card list">${left.map((e) => {
+      const n = rowsFor(state, day, e).filter((r) => !r.done).length;
+      return `<button class="muscle" data-jump="${esc(e.id)}"><span><b>${esc(e.name)}</b></span><span class="sets">${plural(n, 'set')} left</span></button>`;
+    }).join('')}</section>` : ''}
+    ${done ? '<button class="wide primary" data-act="finish">Finish workout</button>' : ''}`;
+}
+
+function goToPage(to) {
+  const pager = $('.pager');
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  pager?.scrollTo({ left: to * pager.clientWidth, behavior: calm ? 'auto' : 'smooth' });
+}
+
+const pageOf = (id) => {
+  const at = state.plan[day].ex.findIndex((e) => e.id === id);
+  return at < 0 ? state.plan[day].ex.length : at;
+};
 
 function redrawCard(e) {
   $(`.card[data-id="${CSS.escape(e.id)}"]`).outerHTML = card(e);
-  drawProgress();
+  showPage();
 }
 
 function drawHistory() {
@@ -111,19 +215,19 @@ function drawHistory() {
       <header><div><h2>${esc(h.title)}</h2><p>${day1(h.start)}${h.end - h.start > 60000 ? ` <b>·</b> ${Math.round((h.end - h.start) / 60000)} min` : ''}</p></div>
         <button class="quiet" data-act="forget" aria-label="Delete this workout">Delete</button></header>
       <dl>${h.ex.map((e) => `<div><dt>${esc(e.name)}</dt><dd>${esc(e.sets.map((s) => setText(s, e.bw)).join(', '))}</dd></div>`).join('')}</dl>
-    </section>`).join('') || '<p class="empty">Tick off some sets, then tap Finish workout. It will show up here.</p>'}
+    </section>`).join('') || '<p class="empty">Tap Begin workout and tick off some sets. Finished workouts show up here.</p>'}
     <section class="card backup"><header><div><h2>Backup</h2></div></header>
       <p class="note">Your plan and log are stored only on this phone. Deleting the app deletes them, so save a copy to Files or iCloud now and then.</p>
       <footer><button class="quiet" data-act="export">Save a backup</button>
       <button class="quiet" data-act="import">Restore a backup</button></footer>
-      <footer><button class="quiet" data-act="reset">Reset to the original plan</button></footer></section>`;
+      </section>`;
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const dayName = (key, at) => DAYS.find(([k]) => k === key)[at];
 
 function drawMuscles() {
-  if (part) drawBodyPart(); else drawWholeBody();
+  if (planning) drawPlan(); else if (part) drawBodyPart(); else drawWholeBody();
 }
 
 /** Sets a week that target any muscle in a body part, counting each exercise once. */
@@ -138,7 +242,7 @@ function drawWholeBody() {
   const week = weekByMuscle(state.plan);
   const unknown = DAYS.flatMap(([k]) => state.plan[k].ex.map((e) => ({ day: k, e })))
     .filter(({ e }) => !musclesOf(e).main.length && !musclesOf(e).help.length);
-  $('#main').innerHTML = `
+  $('#main').innerHTML = `${muscleTabs()}
     <div class="title"><h1>Muscles</h1><p>Tap a body part</p></div>
     <div id="map" class="whole"></div>
     <div class="sides"><span>Front</span><span>Back</span></div>
@@ -202,13 +306,12 @@ function muscleDetail(m) {
   const most = Math.max(...Object.values(m.days), 1);
   const week = [...DAYS, ['sun', 'Sun', 'Sunday']];
   const total = (i) => m.main.reduce((n, { e }) => n + e.sets.length * e.reps[i], 0);
-  const lift = ({ e }) => {
-    const w = e.sets.every((x) => x === e.sets[0]) ? e.sets[0] : null;
-    const weight = w ? `, ${e.bw ? '+' : ''}${w} lb` : e.sets.some(Boolean) ? `, ${e.sets.map((x) => x ?? '–').join('/')} lb` : e.bw ? ', body weight' : '';
+  const lift = ({ day: k, e }) => {
     const last = lastTime(state, e.id);
     const when = last && new Date(last.start).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-    return `<div class="lift"><span><b>${esc(e.name)}</b><small>${plural(e.sets.length, 'set')} of ${span(e.reps)} reps${weight}</small>
-      ${last ? `<small>Last done ${when}: ${esc(last.sets.map((s) => setText(s, e.bw)).join(', '))}</small>` : ''}</span></div>`;
+    return `<div class="lift"><span><b>${esc(e.name)}</b><small>${plural(e.sets.length, 'set')} of ${span(e.reps)} reps${weightText(e)}</small>
+      ${last ? `<small>Last done ${when}: ${esc(last.sets.map((s) => setText(s, e.bw)).join(', '))}</small>` : ''}</span>
+      <button class="quiet" data-act="edit" data-on="${k}" data-id="${esc(e.id)}" aria-label="Edit ${esc(e.name)}">Edit</button></div>`;
   };
   return `<div class="muscle-head"><h2>${m.name}</h2>
       ${m.total ? `<p>${plural(m.total, 'set')}, ${span([total(0), total(1)])} reps a week</p>` : ''}</div>
@@ -226,7 +329,10 @@ function muscleDetail(m) {
 }
 
 function draw() {
-  ({ workout: drawWorkout, muscles: drawMuscles, history: drawHistory })[view]();
+  const working = view === 'workout' && !!state.active;
+  document.body.classList.toggle('working', working);
+  if (working) day = state.active.day;
+  ({ workout: working ? drawActive : drawWorkout, muscles: drawMuscles, history: drawHistory })[view]();
   document.querySelectorAll('.tabs button').forEach((b) => {
     if (b.dataset.view === view) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
@@ -256,10 +362,10 @@ function undoable(message, change) {
 
 /* ---------- Rest timer ---------- */
 
-function startRest(e) {
+function startRest(e, next) {
   if (!e.rest[1]) return;
   const now = Date.now();
-  rest = { name: e.name, from: now + e.rest[0] * 1000, to: now + e.rest[1] * 1000, chimed: false };
+  rest = { label: next ? `Rest, then ${next.name}` : `Rest: ${e.name}`, from: now + e.rest[0] * 1000, to: now + e.rest[1] * 1000, chimed: false };
   keepAwake(true);
   tick();
 }
@@ -280,7 +386,7 @@ function tick() {
   const extra = Math.ceil((rest.to - now) / 1000);
   bar.classList.toggle('ready', left <= 0);
   $('#rest-time').textContent = clock(Math.max(0, left > 0 ? left : extra));
-  $('#rest-label').textContent = left > 0 ? `Rest: ${rest.name}`
+  $('#rest-label').textContent = left > 0 ? rest.label
     : extra > 0 ? 'Go when ready' : 'Rest is over';
   if (left <= 0 && !rest.chimed) { rest.chimed = true; chime(); }
   if (extra < -30) stopRest();
@@ -417,7 +523,7 @@ sheet.addEventListener('click', (ev) => {
 
 /* ---------- Taps and typing ---------- */
 
-const exerciseAt = (el) => state.plan[day].ex.find((e) => e.id === el.closest('.card')?.dataset.id);
+const exerciseAt = (el) => state.plan[day].ex.find((e) => e.id === el.closest('[data-id]')?.dataset.id);
 
 $('#main').addEventListener('input', (ev) => {
   const { f } = ev.target.dataset;
@@ -453,11 +559,36 @@ const actions = {
     if (row.done) {
       row.w = e.sets[i];
       row.r ??= Number($('[data-f="r"]', li).placeholder);
-      startRest(e);
     }
     persist();
     redrawCard(e);
+    clearTimeout(advance);
+    if (!row.done) return;
+    const complete = isDone(state, day, e);
+    const next = complete ? nextUp(state, day, e.id) : null;
+    if (complete && !next) stopRest(); else startRest(e, next);
+    if (!complete) return;
+    // Leave a moment to see the last tick, and stay put if you've swiped away meanwhile.
+    advance = setTimeout(() => {
+      if (state.active?.id === e.id) goToPage(pageOf(next?.id));
+    }, 700);
   },
+  begin(btn) {
+    begin(state, day, btn.closest('.plan-row')?.dataset.id);
+    persist();
+    draw();
+  },
+  exit() {
+    clearTimeout(advance);
+    delete state.active;
+    if (!doneCount(state, day)) delete state.drafts[day];
+    persist();
+    draw();
+    scrollTo(0, 0);
+  },
+  toEnd() { goToPage(pageOf(null)); },
+  prev() { goToPage(page - 1); },
+  next() { goToPage(page + 1); },
   more(_, e) { e.sets.push(e.sets.at(-1)); persist(); redrawCard(e); },
   less(_, e) {
     const wasDone = rowsFor(state, day, e).at(-1).done;
@@ -471,7 +602,14 @@ const actions = {
     const { sets } = suggestion(state, day, e);
     undoable(`${e.name} raised.`, () => { e.sets = sets; });
   },
-  edit(_, e) { openSheet(e); },
+  edit(btn, e) {
+    if (btn.dataset.on) {
+      day = btn.dataset.on;
+      e = exerciseAt(btn);
+    }
+    openSheet(e);
+  },
+  editPlan() { view = 'muscles'; planning = true; draw(); scrollTo(0, 0); },
   add() { openSheet(null); },
   wholeBody() { part = null; muscle = null; draw(); scrollTo(0, 0); },
   openDay(btn) { day = btn.dataset.on; view = 'workout'; draw(); scrollTo(0, 0); },
@@ -481,6 +619,7 @@ const actions = {
     $('#muscle-box').open = true;
   },
   finish() {
+    clearTimeout(advance);
     stopRest();
     undoable('Workout saved to History.', () => finish(state, day));
     scrollTo(0, 0);
@@ -515,6 +654,11 @@ $('#main').addEventListener('click', (ev) => {
   } else if (btn.dataset.muscle) {
     pick(btn.dataset.muscle);
     scrollTo(0, 0);
+  } else if (btn.dataset.show) {
+    planning = btn.dataset.show === 'plan';
+    draw();
+  } else if (btn.dataset.jump) {
+    goToPage(pageOf(btn.dataset.jump));
   } else if (btn.dataset.part) {
     openPart(btn.dataset.part);
   } else if (btn.dataset.side) {
@@ -542,13 +686,18 @@ $('.tabs').addEventListener('click', (ev) => {
   const next = ev.target.closest('button')?.dataset.view;
   if (!next) return;
   view = next;
+  planning = false;
   part = null;
   muscle = null;
   draw();
   scrollTo(0, 0);
 });
 
-addEventListener('resize', () => { if (view === 'muscles' && part) drawBodyPart(); });
+addEventListener('resize', () => {
+  if (view === 'muscles' && part) drawBodyPart();
+  const pager = $('.pager');
+  if (pager) pager.scrollLeft = page * pager.clientWidth;
+});
 
 /* ---------- Start ---------- */
 
