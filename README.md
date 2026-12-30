@@ -4,7 +4,7 @@ A workout log that installs to an iPhone Home Screen from Safari and works offli
 
 - `plan.js`: the starting six-day plan
 - `muscles.js`: which muscles each exercise works
-- `bodymap.js`: the tappable body on the Muscles tab
+- `bodymap.js`: the tappable body on the My plan tab
 - `body.js`: the body drawing. Muscle map: Humanome (humanome.co), from Z-Anatomy and BodyParts3D, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
 - `store.js`: saved data, history and backups
 - `app.js`: screens and buttons

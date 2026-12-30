@@ -1,7 +1,7 @@
 // Which muscles each exercise works. "main" muscles get full credit for a set;
 // "help" muscles assist and are listed separately, never added to the total.
 
-/** [id, label, body part], in the order the Muscles tab lists them. */
+/** [id, label, body part], in the order the My plan tab lists them. */
 export const MUSCLES = [
   ['upperchest', 'Upper chest', 'Chest'], ['chest', 'Mid and lower chest', 'Chest'],
   ['uppertraps', 'Upper traps', 'Back'], ['upperback', 'Upper back', 'Back'], ['lats', 'Lats', 'Back'], ['lowerback', 'Lower back', 'Back'],

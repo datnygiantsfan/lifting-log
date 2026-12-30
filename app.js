@@ -13,7 +13,7 @@ const span = ([a, b], f = String) => (a === b ? f(a) : `${f(a)}–${f(b)}`);
 
 let state = load();
 let view = 'workout';
-// Where you are on the Muscles tab.
+// Where you are on the My plan tab.
 let planning = false; // showing the plan editor instead of the body
 let part = null; // body part zoomed in on, or null for the whole body
 let side = 'front';
@@ -120,7 +120,7 @@ function drawWorkout() {
     <button class="quiet edit-plan" data-act="editPlan">Edit this day's plan</button>`;
 }
 
-/** The plan editor, on the Muscles tab. */
+/** The plan editor, on the My plan tab. */
 function drawPlan() {
   const { title, ex } = state.plan[day];
   $('#main').innerHTML = `${muscleTabs()}${dayTabs()}
@@ -135,7 +135,7 @@ function drawPlan() {
 
 const muscleTabs = () => `<div class="flip wide-flip" role="group" aria-label="Show">
   <button data-show="body" aria-pressed="${!planning}">Body map</button>
-  <button data-show="plan" aria-pressed="${planning}">Weekly plan</button></div>`;
+  <button data-show="plan" aria-pressed="${planning}">By day</button></div>`;
 
 /* ---------- Workout mode: one exercise per page, swiped sideways ---------- */
 
@@ -243,7 +243,7 @@ function drawWholeBody() {
   const unknown = DAYS.flatMap(([k]) => state.plan[k].ex.map((e) => ({ day: k, e })))
     .filter(({ e }) => !musclesOf(e).main.length && !musclesOf(e).help.length);
   $('#main').innerHTML = `${muscleTabs()}
-    <div class="title"><h1>Muscles</h1><p>Tap a body part</p></div>
+    <div class="title"><h1>My plan</h1><p>Tap a body part</p></div>
     <div id="map" class="whole"></div>
     <div class="sides"><span>Front</span><span>Back</span></div>
     <p class="legend">Sets a week <span><i class="l1"></i>1–5</span><span><i class="l2"></i>6–11</span><span><i class="l3"></i>12+</span></p>
