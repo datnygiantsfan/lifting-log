@@ -1,7 +1,7 @@
 // Stores the whole app on the phone so it opens with no signal.
 // Change VERSION whenever any file changes, or phones keep the old copy.
-const VERSION = 'lifting-log-3';
-const FILES = ['./', 'style.css', 'app.js', 'store.js', 'plan.js', 'muscles.js', 'timer.js',
+const VERSION = 'lifting-log-4';
+const FILES = ['./', 'style.css', 'app.js', 'store.js', 'plan.js', 'muscles.js', 'bodymap.js', 'body.js', 'timer.js',
   'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {

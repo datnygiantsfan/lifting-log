@@ -4,6 +4,7 @@ import {
   lastTime, suggestion, num, reps, newId, LIMITS,
 } from './store.js';
 import { MUSCLES, musclesOf, guessMuscles, weekByMuscle } from './muscles.js';
+import { PARTS, drawBody, drawPart, sideOf, level } from './bodymap.js';
 import { unlockSound, chime, keepAwake, clock } from './timer.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -12,7 +13,12 @@ const span = ([a, b], f = String) => (a === b ? f(a) : `${f(a)}–${f(b)}`);
 
 let state = load();
 let view = 'workout';
-let muscle = null; // the muscle opened on the Muscles tab
+// Where you are on the Muscles tab.
+let part = null; // body part zoomed in on, or null for the whole body
+let side = 'front';
+let flip = false; // true when the limb on the right of the screen was tapped
+let muscle = null; // muscle picked within the part
+let showMuscle = null; // refreshes the highlight and details for the picked muscle
 let day = todayKey() ?? 'mon';
 let rest = null; // { name, from, to, chimed }
 
@@ -117,48 +123,102 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const dayName = (key, at) => DAYS.find(([k]) => k === key)[at];
 
 function drawMuscles() {
-  const week = weekByMuscle(state.plan);
-  const open = week.find((m) => m.id === muscle);
-  if (open) return drawMuscle(open);
-  muscle = null;
-  const groups = [...new Set(week.map((m) => m.group))];
-  const unknown = DAYS.flatMap(([k]) => state.plan[k].ex.map((e) => ({ day: k, e })))
-    .filter(({ e }) => !musclesOf(e).main.length && !musclesOf(e).help.length);
-  const row = (m) => `<button class="muscle" data-muscle="${m.id}">
-    <span><b>${m.name}</b><small>${DAYS.filter(([k]) => m.days[k]).map(([k, short]) => `${short} ${m.days[k]}`).join(' · ')
-      || 'Only helps on other lifts'}</small></span>
-    <span class="sets">${m.total ? plural(m.total, 'set') : ''}</span>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>`;
-  $('#main').innerHTML = `
-    <div class="title"><h1>Muscles</h1><p>Planned each week</p></div>
-    ${groups.map((g) => `<h2 class="group">${g}</h2><section class="card list">
-      ${week.filter((m) => m.group === g).map(row).join('')}</section>`).join('')
-      || '<p class="empty">Add exercises to your plan to see the muscles they work.</p>'}
-    ${unknown.length ? `<h2 class="group">Not matched to a muscle</h2><section class="card list">
-      ${unknown.map(({ day: k, e }) => `<div class="lift"><span><b>${esc(e.name)}</b><small>${dayName(k, 2)}</small></span>
-        <button class="quiet" data-act="assign" data-on="${k}" data-ex="${esc(e.id)}">Set muscles</button></div>`).join('')}</section>` : ''}`;
+  if (part) drawBodyPart(); else drawWholeBody();
 }
 
-function drawMuscle(m) {
+/** Sets a week that target any muscle in a body part, counting each exercise once. */
+function partSets(name, week) {
+  const lifts = new Set(week.filter((m) => m.part === name).flatMap((m) => m.main.map((x) => x.e)));
+  return [...lifts].reduce((n, e) => n + e.sets.length, 0);
+}
+
+const levelsOf = (week) => Object.fromEntries(week.map((m) => [m.id, level(m)]));
+
+function drawWholeBody() {
+  const week = weekByMuscle(state.plan);
+  const unknown = DAYS.flatMap(([k]) => state.plan[k].ex.map((e) => ({ day: k, e })))
+    .filter(({ e }) => !musclesOf(e).main.length && !musclesOf(e).help.length);
+  $('#main').innerHTML = `
+    <div class="title"><h1>Muscles</h1><p>Tap a body part</p></div>
+    <div id="map" class="whole"></div>
+    <div class="sides"><span>Front</span><span>Back</span></div>
+    <p class="legend">Sets a week <span><i class="l1"></i>1–5</span><span><i class="l2"></i>6–11</span><span><i class="l3"></i>12+</span></p>
+    <div class="parts">${Object.keys(PARTS).map((p) => `<button data-part="${p}"><b>${p}</b><small>${plural(partSets(p, week), 'set')}</small></button>`).join('')}</div>
+    ${unknown.length ? `<h2 class="group">Not matched to a muscle</h2><section class="card list">
+      ${unknown.map(({ day: k, e }) => `<div class="lift"><span><b>${esc(e.name)}</b><small>${dayName(k, 2)}</small></span>
+        <button class="quiet" data-act="assign" data-on="${k}" data-ex="${esc(e.id)}">Set muscles</button></div>`).join('')}</section>` : ''}
+    <p class="credit">Muscle map: <a href="https://humanome.co/muscle-map">Humanome</a>, from Z-Anatomy and BodyParts3D, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a></p>`;
+  drawBody($('#map'), levelsOf(week), openPart);
+}
+
+function openPart(name, from, mirrored = false) {
+  part = name;
+  side = PARTS[name].sides.includes(from) ? from : PARTS[name].sides[0];
+  flip = mirrored;
+  muscle = null;
+  drawBodyPart(true);
+  scrollTo(0, 0);
+}
+
+function drawBodyPart(zoom = false) {
+  const week = weekByMuscle(state.plan);
+  const muscles = week.filter((m) => m.part === part);
+  const { sides } = PARTS[part];
+  $('#main').innerHTML = `
+    <button class="back" data-act="wholeBody"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Whole body</button>
+    <div class="title"><h1>${part}</h1>${sides.length > 1 ? `<div class="flip" role="group" aria-label="Side">
+      ${sides.map((s) => `<button data-side="${s}" aria-pressed="${s === side}">${s === 'front' ? 'Front' : 'Back'}</button>`).join('')}</div>`
+    : `<p>${plural(partSets(part, week), 'set')} a week</p>`}</div>
+    <div id="map"></div><div id="below"></div>`;
+  const highlight = drawPart($('#map'), {
+    part, side, flip, zoom, levels: levelsOf(week), onPick: pick,
+    muscles: muscles.map((m) => ({ id: m.id, name: m.name, note: m.total ? plural(m.total, 'set') : m.help.length ? 'Helps' : 'No sets' })),
+  });
+  showMuscle = () => {
+    highlight(muscle);
+    const open = muscles.find((m) => m.id === muscle);
+    $('#below').innerHTML = open ? muscleDetail(open) : `<section class="card list">${muscles.map(muscleRow).join('')}</section>`;
+  };
+  showMuscle();
+}
+
+function pick(id) {
+  // Tapping the same muscle again goes back to the list.
+  muscle = muscle === id ? null : id;
+  const best = muscle ? sideOf(muscle, side) : side;
+  if (best !== side) { side = best; drawBodyPart(); } else showMuscle();
+}
+
+function muscleRow(m) {
+  const days = DAYS.filter(([k]) => m.days[k]).map(([k, short]) => `${short} ${m.days[k]}`).join(' · ');
+  return `<button class="muscle" data-muscle="${m.id}">
+    <span><b>${m.name}</b><small>${days || (m.help.length ? 'Only helps on other lifts' : 'Not in your plan')}</small></span>
+    <span class="sets">${m.total ? plural(m.total, 'set') : ''}</span>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>`;
+}
+
+function muscleDetail(m) {
   const on = DAYS.filter(([k]) => m.days[k]);
   const most = Math.max(...Object.values(m.days), 1);
   const week = [...DAYS, ['sun', 'Sun', 'Sunday']];
+  const total = (i) => m.main.reduce((n, { e }) => n + e.sets.length * e.reps[i], 0);
   const lift = ({ e }) => {
     const w = e.sets.every((x) => x === e.sets[0]) ? e.sets[0] : null;
     const weight = w ? `, ${e.bw ? '+' : ''}${w} lb` : e.sets.some(Boolean) ? `, ${e.sets.map((x) => x ?? '–').join('/')} lb` : e.bw ? ', body weight' : '';
-    return `<div class="lift"><span><b>${esc(e.name)}</b><small>${span(e.reps)} reps${weight}</small></span>
-      <span class="sets">${plural(e.sets.length, 'set')}</span></div>`;
+    const last = lastTime(state, e.id);
+    const when = last && new Date(last.start).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return `<div class="lift"><span><b>${esc(e.name)}</b><small>${plural(e.sets.length, 'set')} of ${span(e.reps)} reps${weight}</small>
+      ${last ? `<small>Last done ${when}: ${esc(last.sets.map((s) => setText(s, e.bw)).join(', '))}</small>` : ''}</span></div>`;
   };
-  $('#main').innerHTML = `
-    <button class="back" data-act="allMuscles"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>All muscles</button>
-    <div class="title"><h1>${m.name}</h1><p>${m.total ? `${plural(m.total, 'set')} a week` : ''}</p></div>
-    ${m.total ? `<section class="card"><h2>${on.length === 1 ? `All on ${on[0][2]}` : `Spread over ${on.length} days`}</h2>
+  return `<div class="muscle-head"><h2>${m.name}</h2>
+      ${m.total ? `<p>${plural(m.total, 'set')}, ${span([total(0), total(1)])} reps a week</p>` : ''}</div>
+    ${m.total ? `<section class="card"><h3>${on.length === 1 ? `All on ${on[0][2]}` : `Sets spread over ${on.length} days`}</h3>
       <ol class="week">${week.map(([k, short, long]) => `<li aria-label="${long}: ${plural(m.days[k] ?? 0, 'set')}">
-        <span class="col">${m.days[k] ? `<em>${m.days[k]}</em><i style="height:${Math.round((m.days[k] / most) * 88)}px"></i>` : '<i class="none"></i>'}</span>${short}</li>`).join('')}</ol></section>
+        <span class="col">${m.days[k] ? `<em>${m.days[k]}</em><i style="height:${Math.round((m.days[k] / most) * 64)}px"></i>` : '<i class="none"></i>'}</span>${short}</li>`).join('')}</ol></section>
       ${on.map(([k, , long]) => `<section class="card list"><header><div><h2>${long}</h2><p>${plural(m.days[k], 'set')}</p></div>
         <button class="quiet" data-act="openDay" data-on="${k}" aria-label="Open ${long}'s workout">Open workout</button></header>
         ${m.main.filter((x) => x.day === k).map(lift).join('')}</section>`).join('')}`
-    : `<p class="note">Nothing in your plan targets ${m.name.toLowerCase()} directly. These lifts work it a little.</p>`}
+    : `<p class="note">Nothing in your plan targets this muscle directly.${m.help.length ? ' These lifts work it a little.' : ''}</p>`}
     ${m.help.length ? `<h2 class="group">Also helps on</h2><section class="card list">
       ${m.help.map(({ day: k, e }) => `<div class="lift"><span><b>${esc(e.name)}</b><small>${dayName(k, 2)}</small></span>
         <span class="sets">${plural(e.sets.length, 'set')}</span></div>`).join('')}</section>
@@ -357,8 +417,6 @@ sheet.addEventListener('click', (ev) => {
 
 /* ---------- Taps and typing ---------- */
 
-let listScroll = 0; // where the muscle list was, for the way back
-
 const exerciseAt = (el) => state.plan[day].ex.find((e) => e.id === el.closest('.card')?.dataset.id);
 
 $('#main').addEventListener('input', (ev) => {
@@ -415,7 +473,7 @@ const actions = {
   },
   edit(_, e) { openSheet(e); },
   add() { openSheet(null); },
-  allMuscles() { muscle = null; draw(); scrollTo(0, listScroll); },
+  wholeBody() { part = null; muscle = null; draw(); scrollTo(0, 0); },
   openDay(btn) { day = btn.dataset.on; view = 'workout'; draw(); scrollTo(0, 0); },
   assign(btn) {
     day = btn.dataset.on;
@@ -455,10 +513,14 @@ $('#main').addEventListener('click', (ev) => {
     draw();
     scrollTo(0, 0);
   } else if (btn.dataset.muscle) {
-    listScroll = scrollY;
-    muscle = btn.dataset.muscle;
-    draw();
+    pick(btn.dataset.muscle);
     scrollTo(0, 0);
+  } else if (btn.dataset.part) {
+    openPart(btn.dataset.part);
+  } else if (btn.dataset.side) {
+    side = btn.dataset.side;
+    if (muscle && sideOf(muscle, side) !== side) muscle = null;
+    drawBodyPart();
   } else if (btn.dataset.act) {
     actions[btn.dataset.act](btn, exerciseAt(btn));
   }
@@ -480,10 +542,13 @@ $('.tabs').addEventListener('click', (ev) => {
   const next = ev.target.closest('button')?.dataset.view;
   if (!next) return;
   view = next;
+  part = null;
   muscle = null;
   draw();
   scrollTo(0, 0);
 });
+
+addEventListener('resize', () => { if (view === 'muscles' && part) drawBodyPart(); });
 
 /* ---------- Start ---------- */
 
