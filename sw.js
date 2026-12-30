@@ -1,13 +1,18 @@
 // Stores the whole app on the phone so it opens with no signal.
 // Change VERSION whenever any file changes, or phones keep the old copy.
-const VERSION = 'lifting-log-2';
-const FILES = ['./', 'style.css', 'app.js', 'store.js', 'plan.js', 'timer.js',
+const VERSION = 'lifting-log-3';
+const FILES = ['./', 'style.css', 'app.js', 'store.js', 'plan.js', 'muscles.js', 'timer.js',
   'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(VERSION)
-    .then((cache) => cache.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))))
-    .then(() => self.skipWaiting()));
+    .then((cache) => cache.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))));
+});
+
+// A new version waits until the app is closed, or until the person taps Update, so one
+// screen never mixes old and new files.
+self.addEventListener('message', (event) => {
+  if (event.data === 'update') self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {

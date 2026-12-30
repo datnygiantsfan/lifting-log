@@ -1,4 +1,5 @@
 import { DAYS, freshPlan } from './plan.js';
+import { cleanMuscles } from './muscles.js';
 
 const KEY = 'lifting-log-v1';
 export const LIMITS = { sets: 12, reps: 999, weight: 2000, rest: 900 };
@@ -25,6 +26,7 @@ export const newId = () => Date.now().toString(36) + Math.random().toString(36).
 
 export function cleanExercise(e) {
   const sets = (Array.isArray(e.sets) ? e.sets : [null]).slice(0, LIMITS.sets).map(weight);
+  const muscles = cleanMuscles(e.muscles);
   return {
     id: text(e.id, 40) || newId(),
     name: text(e.name, 60).trim() || 'Exercise',
@@ -33,6 +35,7 @@ export function cleanExercise(e) {
     rest: range(e.rest, 0, LIMITS.rest, [90, 120]),
     bw: !!e.bw,
     note: text(e.note, 200),
+    ...(muscles && { muscles }),
   };
 }
 

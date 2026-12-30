@@ -31,6 +31,7 @@
   </div>
   <nav class="tabs" aria-label="Screens">
     <button data-view="workout">Workout</button>
+    <button data-view="muscles">Muscles</button>
     <button data-view="history">History</button>
   </nav>
 </div>
@@ -52,6 +53,9 @@
       <label class="field">Rest to<select name="restHigh"></select></label>
     </div>
     <label class="check"><input type="checkbox" name="bw"> Body weight exercise</label>
+    <details id="muscle-box"><summary><span>Muscles</span><span id="picks-summary"></span></summary>
+      <p class="note">Tap once for a main muscle, twice for one that helps, and again to clear it.</p>
+      <div id="picks"></div></details>
     <div id="sheet-more" class="row">
       <button type="button" class="quiet" data-sheet="up">Move up</button>
       <button type="button" class="quiet" data-sheet="down">Move down</button>

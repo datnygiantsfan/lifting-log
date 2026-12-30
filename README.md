@@ -3,6 +3,7 @@
 A workout log that installs to an iPhone Home Screen from Safari and works offline. No build step and no server: GitHub Pages serves these files as they are.
 
 - `plan.js`: the starting six-day plan
+- `muscles.js`: which muscles each exercise works
 - `store.js`: saved data, history and backups
 - `app.js`: screens and buttons
 - `timer.js`: rest chime and keeping the screen on

@@ -3,6 +3,7 @@ import {
   load, save, clean, cleanExercise, rowsFor, editRows, doneCount, finish, finishStale,
   lastTime, suggestion, num, reps, newId, LIMITS,
 } from './store.js';
+import { MUSCLES, musclesOf, guessMuscles, weekByMuscle } from './muscles.js';
 import { unlockSound, chime, keepAwake, clock } from './timer.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -11,6 +12,7 @@ const span = ([a, b], f = String) => (a === b ? f(a) : `${f(a)}–${f(b)}`);
 
 let state = load();
 let view = 'workout';
+let muscle = null; // the muscle opened on the Muscles tab
 let day = todayKey() ?? 'mon';
 let rest = null; // { name, from, to, chimed }
 
@@ -111,8 +113,60 @@ function drawHistory() {
       <footer><button class="quiet" data-act="reset">Reset to the original plan</button></footer></section>`;
 }
 
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const dayName = (key, at) => DAYS.find(([k]) => k === key)[at];
+
+function drawMuscles() {
+  const week = weekByMuscle(state.plan);
+  const open = week.find((m) => m.id === muscle);
+  if (open) return drawMuscle(open);
+  muscle = null;
+  const groups = [...new Set(week.map((m) => m.group))];
+  const unknown = DAYS.flatMap(([k]) => state.plan[k].ex.map((e) => ({ day: k, e })))
+    .filter(({ e }) => !musclesOf(e).main.length && !musclesOf(e).help.length);
+  const row = (m) => `<button class="muscle" data-muscle="${m.id}">
+    <span><b>${m.name}</b><small>${DAYS.filter(([k]) => m.days[k]).map(([k, short]) => `${short} ${m.days[k]}`).join(' · ')
+      || 'Only helps on other lifts'}</small></span>
+    <span class="sets">${m.total ? plural(m.total, 'set') : ''}</span>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>`;
+  $('#main').innerHTML = `
+    <div class="title"><h1>Muscles</h1><p>Planned each week</p></div>
+    ${groups.map((g) => `<h2 class="group">${g}</h2><section class="card list">
+      ${week.filter((m) => m.group === g).map(row).join('')}</section>`).join('')
+      || '<p class="empty">Add exercises to your plan to see the muscles they work.</p>'}
+    ${unknown.length ? `<h2 class="group">Not matched to a muscle</h2><section class="card list">
+      ${unknown.map(({ day: k, e }) => `<div class="lift"><span><b>${esc(e.name)}</b><small>${dayName(k, 2)}</small></span>
+        <button class="quiet" data-act="assign" data-on="${k}" data-ex="${esc(e.id)}">Set muscles</button></div>`).join('')}</section>` : ''}`;
+}
+
+function drawMuscle(m) {
+  const on = DAYS.filter(([k]) => m.days[k]);
+  const most = Math.max(...Object.values(m.days), 1);
+  const week = [...DAYS, ['sun', 'Sun', 'Sunday']];
+  const lift = ({ e }) => {
+    const w = e.sets.every((x) => x === e.sets[0]) ? e.sets[0] : null;
+    const weight = w ? `, ${e.bw ? '+' : ''}${w} lb` : e.sets.some(Boolean) ? `, ${e.sets.map((x) => x ?? '–').join('/')} lb` : e.bw ? ', body weight' : '';
+    return `<div class="lift"><span><b>${esc(e.name)}</b><small>${span(e.reps)} reps${weight}</small></span>
+      <span class="sets">${plural(e.sets.length, 'set')}</span></div>`;
+  };
+  $('#main').innerHTML = `
+    <button class="back" data-act="allMuscles"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>All muscles</button>
+    <div class="title"><h1>${m.name}</h1><p>${m.total ? `${plural(m.total, 'set')} a week` : ''}</p></div>
+    ${m.total ? `<section class="card"><h2>${on.length === 1 ? `All on ${on[0][2]}` : `Spread over ${on.length} days`}</h2>
+      <ol class="week">${week.map(([k, short, long]) => `<li aria-label="${long}: ${plural(m.days[k] ?? 0, 'set')}">
+        <span class="col">${m.days[k] ? `<em>${m.days[k]}</em><i style="height:${Math.round((m.days[k] / most) * 88)}px"></i>` : '<i class="none"></i>'}</span>${short}</li>`).join('')}</ol></section>
+      ${on.map(([k, , long]) => `<section class="card list"><header><div><h2>${long}</h2><p>${plural(m.days[k], 'set')}</p></div>
+        <button class="quiet" data-act="openDay" data-on="${k}" aria-label="Open ${long}'s workout">Open workout</button></header>
+        ${m.main.filter((x) => x.day === k).map(lift).join('')}</section>`).join('')}`
+    : `<p class="note">Nothing in your plan targets ${m.name.toLowerCase()} directly. These lifts work it a little.</p>`}
+    ${m.help.length ? `<h2 class="group">Also helps on</h2><section class="card list">
+      ${m.help.map(({ day: k, e }) => `<div class="lift"><span><b>${esc(e.name)}</b><small>${dayName(k, 2)}</small></span>
+        <span class="sets">${plural(e.sets.length, 'set')}</span></div>`).join('')}</section>
+      ${m.total ? "<p class=\"note\">These aren't counted in the weekly total.</p>" : ''}` : ''}`;
+}
+
 function draw() {
-  (view === 'workout' ? drawWorkout : drawHistory)();
+  ({ workout: drawWorkout, muscles: drawMuscles, history: drawHistory })[view]();
   document.querySelectorAll('.tabs button').forEach((b) => {
     if (b.dataset.view === view) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
@@ -122,9 +176,9 @@ function draw() {
 /* ---------- Messages with undo ---------- */
 
 let toastTimer;
-function toast(message, undo) {
+function toast(message, undo, label = 'Undo') {
   const el = $('#toast');
-  el.innerHTML = `<span>${esc(message)}</span>${undo ? '<button>Undo</button>' : ''}`;
+  el.innerHTML = `<span>${esc(message)}</span>${undo ? `<button>${label}</button>` : ''}`;
   el.hidden = false;
   if (undo) $('button', el).onclick = () => { el.hidden = true; undo(); };
   clearTimeout(toastTimer);
@@ -198,6 +252,30 @@ $('#rest').addEventListener('click', (ev) => {
 
 const sheet = $('#sheet');
 let editing = null; // exercise id, or null when adding
+let picks = null; // { muscle id: 'main' | 'help' } shown in the sheet
+let picked = false; // true once muscles were chosen by hand
+
+function showPicks({ main, help }) {
+  picks = Object.fromEntries([...help.map((id) => [id, 'help']), ...main.map((id) => [id, 'main'])]);
+  drawPicks();
+}
+
+function drawPicks() {
+  $('#picks').innerHTML = MUSCLES.map(([id, name]) => `<button type="button" data-pick="${id}" class="${picks[id] ?? ''}"
+    aria-label="${name}: ${{ main: 'main', help: 'helps' }[picks[id]] ?? 'not worked'}">${name}</button>`).join('');
+  const names = (kind) => MUSCLES.filter(([id]) => picks[id] === kind).map(([, name]) => name).join(', ');
+  $('#picks-summary').textContent = names('main') || names('help') || 'None set';
+}
+
+$('#picks').addEventListener('click', (ev) => {
+  const id = ev.target.closest('[data-pick]')?.dataset.pick;
+  if (!id) return;
+  const next = { undefined: 'main', main: 'help' }[picks[id]];
+  if (next) picks[id] = next; else delete picks[id];
+  picked = true;
+  drawPicks();
+  $(`[data-pick="${id}"]`).focus();
+});
 
 function openSheet(e) {
   editing = e?.id ?? null;
@@ -220,6 +298,9 @@ function openSheet(e) {
     f[name].value = val;
   }
   f.bw.checked = v.bw;
+  picked = !!v.muscles;
+  showPicks(musclesOf(v));
+  $('#muscle-box').open = false;
   $('#sheet-more').hidden = !e;
   if (e) {
     const at = state.plan[day].ex.indexOf(e);
@@ -228,6 +309,10 @@ function openSheet(e) {
   }
   sheet.showModal();
 }
+
+sheet.querySelector('form').name.addEventListener('input', (ev) => {
+  if (!picked) showPicks(guessMuscles(ev.target.value));
+});
 
 sheet.addEventListener('submit', (ev) => {
   ev.preventDefault();
@@ -242,6 +327,10 @@ sheet.addEventListener('submit', (ev) => {
   const next = cleanExercise({
     id: old?.id ?? newId(), name: f.name.value, sets, note: old?.note, bw: f.bw.checked,
     reps: [f.repsLow.value, f.repsHigh.value], rest: [f.restLow.value, f.restHigh.value],
+    muscles: picked ? {
+      main: Object.keys(picks).filter((id) => picks[id] === 'main'),
+      help: Object.keys(picks).filter((id) => picks[id] === 'help'),
+    } : undefined,
   });
   if (old) exercises[exercises.indexOf(old)] = next; else exercises.push(next);
   persist();
@@ -267,6 +356,8 @@ sheet.addEventListener('click', (ev) => {
 });
 
 /* ---------- Taps and typing ---------- */
+
+let listScroll = 0; // where the muscle list was, for the way back
 
 const exerciseAt = (el) => state.plan[day].ex.find((e) => e.id === el.closest('.card')?.dataset.id);
 
@@ -324,6 +415,13 @@ const actions = {
   },
   edit(_, e) { openSheet(e); },
   add() { openSheet(null); },
+  allMuscles() { muscle = null; draw(); scrollTo(0, listScroll); },
+  openDay(btn) { day = btn.dataset.on; view = 'workout'; draw(); scrollTo(0, 0); },
+  assign(btn) {
+    day = btn.dataset.on;
+    openSheet(state.plan[day].ex.find((e) => e.id === btn.dataset.ex));
+    $('#muscle-box').open = true;
+  },
   finish() {
     stopRest();
     undoable('Workout saved to History.', () => finish(state, day));
@@ -356,6 +454,11 @@ $('#main').addEventListener('click', (ev) => {
     day = btn.dataset.day;
     draw();
     scrollTo(0, 0);
+  } else if (btn.dataset.muscle) {
+    listScroll = scrollY;
+    muscle = btn.dataset.muscle;
+    draw();
+    scrollTo(0, 0);
   } else if (btn.dataset.act) {
     actions[btn.dataset.act](btn, exerciseAt(btn));
   }
@@ -377,6 +480,7 @@ $('.tabs').addEventListener('click', (ev) => {
   const next = ev.target.closest('button')?.dataset.view;
   if (!next) return;
   view = next;
+  muscle = null;
   draw();
   scrollTo(0, 0);
 });
@@ -389,4 +493,19 @@ draw();
 const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 $('#install').hidden = !!installed;
 if (installed) navigator.storage?.persist?.();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator) watchForUpdates();
+
+async function watchForUpdates() {
+  const registration = await navigator.serviceWorker.register('sw.js');
+  const offer = () => {
+    if (!registration.waiting || !navigator.serviceWorker.controller) return;
+    toast('A new version is ready.', () => {
+      navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
+      registration.waiting?.postMessage('update');
+    }, 'Update');
+  };
+  offer();
+  registration.addEventListener('updatefound', () => {
+    registration.installing?.addEventListener('statechange', offer);
+  });
+}
